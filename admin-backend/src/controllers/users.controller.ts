@@ -63,4 +63,27 @@ export const usersController = {
       return fail(res, message, 502);
     }
   },
+
+  async remove(req: Request, res: Response) {
+    const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    if (!id) return fail(res, "User id is required", 400);
+    try {
+      const deleted = await usersService.deleteById(id);
+      const admin = (req as RequestWithAdmin).admin;
+      if (admin) {
+        await createAuditLog({
+          adminId: admin.id,
+          action: "DELETE_USER",
+          entityType: "users",
+          entityId: id,
+          metadata: { adminEmail: admin.email, phone: deleted.phone },
+        });
+      }
+      return ok(res, deleted, "User deleted");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unknown user delete error";
+      const status = message.includes("not found") ? 404 : 502;
+      return fail(res, message, status);
+    }
+  },
 };

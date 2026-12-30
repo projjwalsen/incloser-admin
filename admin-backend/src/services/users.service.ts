@@ -1,4 +1,5 @@
 import type { PaginatedResult, UserSummary } from "@incloser/shared-types";
+import { buildPhoneSearchTerms, phoneLookupVariants } from "../lib/phoneSearch.js";
 import { getSupabaseAdminClient } from "../lib/supabase.js";
 
 type ListUsersParams = {
@@ -11,6 +12,11 @@ type ListUsersParams = {
 };
 
 type ProfileEmbed = { nickname: string | null; city: string | null; primary_language: string | null };
+type FemaleProfileEmbed = {
+  nickname: string | null;
+  city: string | null;
+  primary_language: string | null;
+};
 type WalletEmbed = { token_balance: number | string | null; rupee_balance?: number | string | null };
 
 /** `users` + optional `profiles` + `wallets` (see `supabase/schema.sql`). */
@@ -22,11 +28,25 @@ type UserRecord = {
   is_onboarding_completed?: boolean | null;
   created_at: string;
   profiles?: ProfileEmbed | ProfileEmbed[] | null;
+  female_profiles?: FemaleProfileEmbed | FemaleProfileEmbed[] | null;
   wallets?: WalletEmbed | WalletEmbed[] | null;
 };
 
 const USER_SELECT =
-  "id,phone,role,is_active,is_onboarding_completed,created_at,profiles(nickname,city,primary_language),wallets(token_balance,rupee_balance)";
+  "id,phone,role,is_active,is_onboarding_completed,created_at,profiles(nickname,city,primary_language),female_profiles(nickname,city,primary_language),wallets(token_balance,rupee_balance)";
+
+function buildUserSearchOr(search: string): string {
+  const clauses: string[] = [];
+  const nameTerm = `%${search.trim()}%`;
+  clauses.push(`profiles.nickname.ilike.${nameTerm}`);
+  clauses.push(`profiles.city.ilike.${nameTerm}`);
+  clauses.push(`female_profiles.nickname.ilike.${nameTerm}`);
+  clauses.push(`female_profiles.city.ilike.${nameTerm}`);
+  for (const term of buildPhoneSearchTerms(search)) {
+    clauses.push(`phone.ilike.${term}`);
+  }
+  return clauses.join(",");
+}
 
 function firstEmbed<T>(row: T | T[] | null | undefined): T | null {
   if (!row) return null;
@@ -35,6 +55,10 @@ function firstEmbed<T>(row: T | T[] | null | undefined): T | null {
 
 function profileFromRow(row: UserRecord): ProfileEmbed | null {
   return firstEmbed(row.profiles);
+}
+
+function femaleProfileFromRow(row: UserRecord): FemaleProfileEmbed | null {
+  return firstEmbed(row.female_profiles);
 }
 
 function walletFromRow(row: UserRecord): WalletEmbed | null {
@@ -49,6 +73,9 @@ function mapListStatus(row: UserRecord): UserSummary["status"] {
 
 function toSummary(row: UserRecord): UserSummary {
   const p = profileFromRow(row);
+  const fp = femaleProfileFromRow(row);
+  const isModel = row.role === "model" || row.role === "host";
+  const displayProfile = isModel ? fp ?? p : p ?? fp;
   const w = walletFromRow(row);
   const token = w?.token_balance != null ? Number(w.token_balance) : 0;
   const rupee = w?.rupee_balance != null ? Number(w.rupee_balance) : 0;
@@ -56,9 +83,9 @@ function toSummary(row: UserRecord): UserSummary {
   return {
     id: row.id,
     phone: row.phone ?? "",
-    nickname: p?.nickname ?? "Unknown",
-    city: p?.city ?? null,
-    language: p?.primary_language ?? null,
+    nickname: displayProfile?.nickname?.trim() || "Unknown",
+    city: displayProfile?.city ?? null,
+    language: displayProfile?.primary_language ?? null,
     status: mapListStatus(row),
     walletBalance: Number.isFinite(walletBalance) ? walletBalance : 0,
     createdAt: row.created_at ?? new Date(0).toISOString(),
@@ -89,8 +116,7 @@ export const usersService = {
     }
 
     if (params.search?.trim()) {
-      const term = `%${params.search.trim()}%`;
-      query.or(`phone.ilike.${term},profiles.nickname.ilike.${term},profiles.city.ilike.${term}`);
+      query.or(buildUserSearchOr(params.search));
     }
     if (params.status === "suspended") {
       query.eq("is_active", false);
@@ -135,5 +161,32 @@ export const usersService = {
     if (error) throw new Error(`User status update failed: ${error.message}`);
     if (!data) return null;
     return toSummary(data);
+  },
+
+  /**
+   * Permanently removes an app user (models and callers). Clears OTP sessions for the phone so the number can register again.
+   * Relies on `ON DELETE CASCADE` from `users` to related profile/wallet rows.
+   */
+  async deleteById(id: string): Promise<{ id: string; phone: string }> {
+    const supabase = getSupabaseAdminClient();
+    const { data: row, error: loadError } = await supabase
+      .from("users")
+      .select("id, phone")
+      .eq("id", id)
+      .maybeSingle<{ id: string; phone: string }>();
+    if (loadError) throw new Error(`User lookup failed: ${loadError.message}`);
+    if (!row) throw new Error("User not found");
+
+    const phones = phoneLookupVariants(row.phone);
+    await supabase.from("otp_sessions").delete().in("phone", phones);
+
+    const { error: deleteError } = await supabase.from("users").delete().eq("id", id);
+    if (deleteError) {
+      throw new Error(
+        `Delete user failed: ${deleteError.message}. Remove related call/ledger rows first if foreign keys block deletion.`
+      );
+    }
+
+    return { id: row.id, phone: row.phone };
   },
 };

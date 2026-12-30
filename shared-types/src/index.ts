@@ -41,8 +41,11 @@ export type AdminUser = {
 
 export type DashboardSummary = {
   totalUsers: number;
+  /** Male callers (`users.role = 'user'`). */
+  totalMaleUsers: number;
   totalModels: number;
   newRegistrationsToday: number;
+  newMaleRegistrationsToday: number;
   pendingProfileVerifications: number;
   pendingAudioVerifications: number;
   pendingWithdrawals: number;
@@ -61,6 +64,55 @@ export type DashboardCharts = {
   verificationTrend: DashboardTrendPoint[];
 };
 
+export type AnalyticsLeaderboardKind =
+  | "online_time"
+  | "earnings_total"
+  | "earnings_video"
+  | "earnings_voice"
+  | "earnings_text"
+  | "rating";
+
+export type AnalyticsLeaderboardRow = {
+  rank: number;
+  modelUserId: string;
+  nickname: string;
+  phone: string | null;
+  value: number;
+  valueLabel: string;
+  extra?: string | null;
+};
+
+export type LivePresenceSummary = {
+  modelsLiveCount: number;
+  modelsBusyCount: number;
+  modelsVoiceOnlineCount: number;
+  modelsTextOnlineCount: number;
+  /** Male caller presence is not tracked in v1. */
+  maleUsersOnlineCount: number;
+  generatedAt: string;
+};
+
+export type LiveModelPresenceRow = {
+  modelUserId: string;
+  nickname: string;
+  phone: string | null;
+  onlineStatus: string;
+  isLive: boolean;
+  onlineSince: string | null;
+  lastHeartbeatAt: string | null;
+};
+
+export type ModelPresenceReportRow = {
+  modelUserId: string;
+  nickname: string;
+  phone: string | null;
+  secondsVoiceOnline: number;
+  secondsVideoCapableOnline: number;
+  secondsTextOnline: number;
+  secondsBusy: number;
+  secondsTotalTracked: number;
+};
+
 export type UserSummary = {
   id: string;
   phone: string;
@@ -74,6 +126,8 @@ export type UserSummary = {
 
 export type FemaleModelSummary = {
   id: string;
+  /** `users.id` — use for account deletion / support lookup. */
+  userId: string | null;
   nickname: string;
   phone: string;
   city: string | null;
@@ -98,6 +152,18 @@ export type FemaleModelDetail = FemaleModelSummary & {
   /** Browser-playable URL for onboarding audio sample; null if none uploaded. */
   audioVerificationPlaybackUrl: string | null;
   audioVerificationDurationSec: number | null;
+  /** Latest `audio_verifications.id` for admin approve/resubmit actions. */
+  latestAudioVerificationId: string | null;
+  /** `wallets.rupee_balance` for the linked user; withdrawable model balance in INR. */
+  walletBalanceInr: number;
+};
+
+export type ModelWalletCreditResult = {
+  transactionId: string;
+  walletId: string;
+  newBalanceInr: number;
+  amountInr: number;
+  modelUserId: string;
 };
 
 export type PaginatedResult<T> = {
@@ -157,14 +223,53 @@ export type CmsTutorialVideo = {
   updatedAt: string;
 };
 
+export type CmsNoticeDisplayStyle = "growth_card" | "highlight_banner";
+
 /** Female home notice board carousel — admin CMS + mobile RPC */
+/** Model rank tier — admin CMS + mobile tier progress RPC */
+export type ModelTierDefinition = {
+  id: string;
+  displayName: string;
+  minLifetimeCalls: number;
+  sortOrder: number;
+  benefitsMarkdown: string | null;
+  cardGradient: string[];
+  barGradient: string[];
+  accent: string;
+  trophyColor: string;
+  shadowColor: string;
+  isActive?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
+export type ModelTierProgress = {
+  lifetimeCalls: number;
+  currentTier: ModelTierDefinition | null;
+  nextTier: ModelTierDefinition | null;
+  progressCalls: number;
+  progressTargetCalls: number;
+  progressRatio: number;
+  tiers: ModelTierDefinition[];
+};
+
 export type CmsNoticeBoardItem = {
   id: string;
   title: string;
+  /** Short description on the card. */
   subtitle: string | null;
   imageUrl: string | null;
   accent: string;
   actionKey: string | null;
+  /** Ionicons glyph name when no image (e.g. logo-whatsapp). */
+  iconKey: string;
+  /** Long copy in the detail popup. */
+  detailBody: string | null;
+  cardCtaLabel: string;
+  detailCtaLabel: string | null;
+  /** External link for popup primary CTA (WhatsApp invite URL, etc.). */
+  detailCtaUrl: string | null;
+  displayStyle: CmsNoticeDisplayStyle;
   sortOrder: number;
   isActive: boolean;
   createdAt: string;
@@ -265,6 +370,13 @@ export type WalletTopupPackage = {
   title: string;
   amountInr: number;
   bonusInr: number;
+};
+
+/** Admin CRUD row — maps `wallet_topup_packages` (mobile uses `WalletTopupPackage`). */
+export type AdminWalletTopupPackage = WalletTopupPackage & {
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
 };
 
 export type AppSettings = {
@@ -374,4 +486,47 @@ export type AgencyPortalDashboard = {
   recentCommissions: AgencyCommissionRow[];
   withdrawalRequests: AgencyWithdrawalRequest[];
   settings: AgencySettings;
+};
+
+export type SafetyReportCategory =
+  | "child_safety"
+  | "harassment"
+  | "harmful_content"
+  | "fake_account"
+  | "other";
+
+export type SafetyReportStatus = "open" | "in_review" | "resolved" | "escalated" | "dismissed";
+
+export type SafetyReportPriority = "standard" | "high" | "critical";
+
+export type SafetyReportSummary = {
+  id: string;
+  publicReference: string;
+  reporterUserId: string | null;
+  reportedUserId: string | null;
+  reportedContentId: string | null;
+  reportedContentType: string | null;
+  category: SafetyReportCategory;
+  description: string;
+  attachmentReference: string | null;
+  status: SafetyReportStatus;
+  priority: SafetyReportPriority;
+  moderatorNotes: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type SubmitSafetyReportResult = {
+  reportId: string;
+  publicReference: string;
+  status: SafetyReportStatus;
+  priority: SafetyReportPriority;
+  createdAt: string;
+};
+
+export type UpdateSafetyReportInput = {
+  status?: SafetyReportStatus;
+  priority?: SafetyReportPriority;
+  moderatorNotes?: string | null;
 };

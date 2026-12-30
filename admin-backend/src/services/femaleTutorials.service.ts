@@ -77,7 +77,7 @@ export const femaleTutorialsService = {
       .select(SELECT_COLS)
       .order("sort_order", { ascending: true });
     if (error) {
-      if (isMissingRelationError(error)) return [];
+      if (isMissingRelationError(error)) throw new Error(TABLE_SETUP);
       throw new Error(`Tutorial list failed: ${pgErrorText(error)}`);
     }
     return ((data ?? []) as TutorialRecord[]).map(mapRow);

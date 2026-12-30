@@ -222,3 +222,30 @@ export async function adminPatch<T>(path: string, body: unknown): Promise<T> {
   }
   return json.data;
 }
+
+export async function adminDelete<T>(path: string): Promise<T> {
+  const token = getAuthToken();
+  const url = `${getBaseUrl()}${path}`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "DELETE",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      cache: "no-store",
+    });
+  } catch (e) {
+    mapFetchNetworkError(e, url);
+  }
+
+  const json = (await response.json()) as Partial<AdminApiEnvelope<T>> & { message?: string; ok?: boolean };
+  if (!response.ok || json.ok === false) {
+    throw new Error(json.message ?? `Request failed with status ${response.status}`);
+  }
+  if (!json.data) {
+    throw new Error(json.message ?? "Malformed API response: missing data");
+  }
+  return json.data;
+}

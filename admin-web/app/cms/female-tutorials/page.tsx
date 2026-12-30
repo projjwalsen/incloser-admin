@@ -148,7 +148,8 @@ export default function FemaleTutorialsPage() {
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">CMS</p>
             <h1 className="text-heading-2 text-[var(--text-primary)]">Model tutorial videos</h1>
             <p className="text-body-sm text-[var(--text-muted)]">
-              Update title, thumbnail, and video for the female home screen carousel.
+              Female home carousel: upload a thumbnail (card image), set the title, and paste a YouTube or video URL.
+              Tapping a card in the app opens the link in YouTube or the browser.
             </p>
           </div>
           <PrimaryButton type="button" className="gap-2 px-4" onClick={openCreate}>
@@ -169,7 +170,9 @@ export default function FemaleTutorialsPage() {
           <div className="rounded-[16px] border border-dashed border-[#d1d5db] bg-white/70 p-10 text-center">
             <p className="text-sm font-medium text-[var(--text-primary)]">No videos yet</p>
             <p className="mt-2 text-sm text-[var(--text-muted)]">
-              Click <strong>Add video</strong> to upload a thumbnail and video with a title.
+              Click <strong>Add video</strong> to add a title, thumbnail, and YouTube link. If save fails, run{" "}
+              <code className="rounded bg-[#f3f4f6] px-1">supabase/cms_female_home.sql</code> in the Supabase SQL
+              editor and create the <strong>cms-media</strong> storage bucket (public read).
             </p>
           </div>
         ) : (
@@ -188,6 +191,13 @@ export default function FemaleTutorialsPage() {
                 </div>
                 <div className="space-y-3 p-4">
                   <p className="font-semibold text-[var(--text-primary)]">{row.title}</p>
+                  {row.videoUrl ? (
+                    <p className="truncate text-xs text-[var(--text-secondary)]" title={row.videoUrl}>
+                      {row.videoUrl}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-[var(--status-warning-text)]">No video link</p>
+                  )}
                   <div className="flex gap-2">
                     <SecondaryButton type="button" className="flex-1 gap-1 text-xs" onClick={() => openEdit(row)}>
                       <Pencil className="size-3.5" />
@@ -227,7 +237,9 @@ export default function FemaleTutorialsPage() {
                 </div>
 
                 <div>
-                  <label className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">Thumbnail</label>
+                  <label className="mb-1.5 block text-sm font-medium text-[var(--text-secondary)]">
+                    Thumbnail / card image
+                  </label>
                   <button
                     type="button"
                     onClick={() => thumbInputRef.current?.click()}
@@ -279,7 +291,9 @@ export default function FemaleTutorialsPage() {
                       setDraft((d) => (d ? { ...d, videoName: file.name, videoUrl: "" } : d));
                     }}
                   />
-                  <p className="mt-2 text-center text-xs text-[var(--text-muted)]">or paste a link below</p>
+                  <p className="mt-2 text-center text-xs text-[var(--text-muted)]">
+                    or paste a YouTube link (recommended — opens in the YouTube app)
+                  </p>
                   <input
                     className="soft-input mt-2 w-full"
                     value={draft.videoUrl}
@@ -287,7 +301,7 @@ export default function FemaleTutorialsPage() {
                       setVideoFile(null);
                       setDraft({ ...draft, videoUrl: e.target.value, videoName: "" });
                     }}
-                    placeholder="https://..."
+                    placeholder="https://www.youtube.com/watch?v=… or https://youtu.be/…"
                     disabled={!!videoFile}
                   />
                 </div>

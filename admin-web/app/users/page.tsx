@@ -9,7 +9,7 @@ import { PrimaryButton } from "@/components/ui/primary-button";
 import { SecondaryButton } from "@/components/ui/secondary-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { TableShell } from "@/components/ui/table-shell";
-import { fetchUsers, updateUserStatus } from "@/lib/users-api";
+import { deleteUserAccount, fetchUsers, updateUserStatus } from "@/lib/users-api";
 
 function statusVariant(status: UserSummary["status"]) {
   if (status === "active") return "success" as const;
@@ -117,6 +117,31 @@ export default function UsersPage() {
     setDraftSortDir("desc");
   };
 
+  const onDeleteUser = async (user: UserSummary) => {
+    const ok = window.confirm(
+      `Permanently delete ${user.nickname} (${user.phone})? They can register again with the same mobile number. This cannot be undone.`,
+    );
+    if (!ok) return;
+    try {
+      await deleteUserAccount(user.id);
+      setOpenMenuId(null);
+      setPage(1);
+      const data = await fetchUsers({
+        page: 1,
+        limit: pageSize,
+        search: searchText || undefined,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        sortBy,
+        sortDir,
+      });
+      setRows(data.items);
+      setTotal(data.total);
+      setTotalPages(data.totalPages);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete user");
+    }
+  };
+
   const patchStatus = async (id: string, status: UserSummary["status"]) => {
     try {
       const next = await updateUserStatus(id, status);
@@ -199,6 +224,13 @@ export default function UsersPage() {
                             onClick={() => patchStatus(user.id, "pending")}
                           >
                             Mark pending
+                          </button>
+                          <button
+                            type="button"
+                            className="w-full rounded-[10px] px-3 py-2 text-left text-xs font-semibold text-[var(--status-danger-text)] hover:bg-[var(--status-danger-bg)]"
+                            onClick={() => void onDeleteUser(user)}
+                          >
+                            Delete account
                           </button>
                         </div>
                       ) : null}

@@ -104,7 +104,7 @@ export default function UnitPricesPage() {
     const commissionPct = Number.parseFloat(form.platformCommissionPercent) || 10;
     const fixed = Number.parseFloat(form.fixedChargeInr) || 0.5;
     const maleMinutes = 2;
-    const modelMinutes = 1;
+    const modelMinutes = 2;
     const gross = modelMinutes * voiceRate;
     const commission = (gross * commissionPct) / 100;
     const modelNet = Math.max(0, gross - commission - fixed);
@@ -173,8 +173,8 @@ export default function UnitPricesPage() {
               <div>
                 <h2 className="text-heading-2 text-[var(--text-primary)]">Per-minute unit prices</h2>
                 <p className="text-body-sm text-[var(--text-muted)]">
-                  Male wallet is debited at the start of each minute (rounded up). Models are credited
-                  for full minutes only (rounded down).
+                  Male wallet is debited at the start of each billed minute (rounded up). Models are
+                  credited immediately for each minute the user is charged — same minute count.
                 </p>
               </div>
               <StatusBadge label="Live in app" variant="info" />
@@ -209,7 +209,7 @@ export default function UnitPricesPage() {
           <CardShell>
             <h2 className="text-heading-2 text-[var(--text-primary)]">Model payout fees</h2>
             <p className="mt-1 text-body-sm text-[var(--text-muted)]">
-              Deducted from model gross earnings when a session ends.
+              Commission per charged minute; fixed fee once on the first minute credited in a session.
             </p>
             {!loading ? (
               <div className="mt-5 space-y-4">
@@ -236,7 +236,7 @@ export default function UnitPricesPage() {
               <div>
                 <h2 className="text-heading-2 text-[var(--text-primary)]">Example · 1:30 voice call</h2>
                 <p className="text-body-sm text-[var(--text-muted)]">
-                  Male pays for 2 minutes · Model paid for 1 full minute
+                  Male pays for 2 minutes · Model paid for 2 minutes (per-minute credits)
                 </p>
               </div>
               <StatusBadge label="Preview" variant="warning" />
@@ -249,7 +249,7 @@ export default function UnitPricesPage() {
                 </p>
               </div>
               <div className="rounded-[14px] border border-[#e7ecff] bg-[var(--surface-muted)] px-4 py-3">
-                <p className="text-xs text-[var(--text-muted)]">Model gross (1 min)</p>
+                <p className="text-xs text-[var(--text-muted)]">Model gross (2 min)</p>
                 <p className="mt-1 text-lg font-bold text-[var(--text-primary)]">
                   ₹ {preview.gross.toFixed(2)}
                 </p>

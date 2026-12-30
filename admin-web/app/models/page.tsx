@@ -12,6 +12,8 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { AdminUserAvatar } from "@/components/ui/admin-user-avatar";
 import { TableShell } from "@/components/ui/table-shell";
 import { fetchModels, updateModelStatus } from "@/lib/models-api";
+import { deleteUserAccount } from "@/lib/users-api";
+import { approveProfile } from "@/lib/verification-api";
 
 function verificationBadge(status: FemaleModelSummary["verificationStatus"]) {
   if (status === "approved") return { label: "Approved", variant: "success" as const };
@@ -139,6 +141,54 @@ export default function ModelsPage() {
     setDraftStatusFilter("all");
     setDraftSortBy("created_at");
     setDraftSortDir("desc");
+  };
+
+  const reapproveRejectedProfile = async (model: FemaleModelSummary) => {
+    try {
+      await approveProfile(model.id);
+      setOpenMenuId(null);
+      const data = await fetchModels({
+        page,
+        limit: pageSize,
+        search: searchText || undefined,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        sortBy,
+        sortDir,
+      });
+      setRows(data.items);
+      setTotal(data.total);
+      setTotalPages(data.totalPages);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to re-approve profile");
+    }
+  };
+
+  const deleteModelAccount = async (model: FemaleModelSummary) => {
+    if (!model.userId) {
+      setError("No linked user id for this model.");
+      return;
+    }
+    const ok = window.confirm(
+      `Delete ${model.nickname} (${model.phone})? They can register again with the same number.`,
+    );
+    if (!ok) return;
+    try {
+      await deleteUserAccount(model.userId);
+      setOpenMenuId(null);
+      const data = await fetchModels({
+        page,
+        limit: pageSize,
+        search: searchText || undefined,
+        status: statusFilter === "all" ? undefined : statusFilter,
+        sortBy,
+        sortDir,
+      });
+      setRows(data.items);
+      setTotal(data.total);
+      setTotalPages(data.totalPages);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete account");
+    }
   };
 
   const patchStatus = async (id: string, status: FemaleModelSummary["verificationStatus"]) => {
@@ -276,13 +326,34 @@ export default function ModelsPage() {
                             >
                               Set in review
                             </button>
-                            <button
-                              type="button"
-                              className="w-full rounded-[10px] px-3 py-2 text-left text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]"
-                              onClick={() => patchStatus(model.id, model.verificationStatus === "approved" ? "rejected" : "approved")}
-                            >
-                              {model.verificationStatus === "approved" ? "Reject model" : "Approve model"}
-                            </button>
+                            {model.verificationStatus === "rejected" ? (
+                              <button
+                                type="button"
+                                className="w-full rounded-[10px] px-3 py-2 text-left text-xs font-semibold text-[var(--status-success-text)] hover:bg-[var(--status-success-bg)]"
+                                onClick={() => void reapproveRejectedProfile(model)}
+                              >
+                                Re-approve rejected profile
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="w-full rounded-[10px] px-3 py-2 text-left text-xs font-semibold text-[var(--text-secondary)] hover:bg-[var(--surface-muted)]"
+                                onClick={() =>
+                                  patchStatus(model.id, model.verificationStatus === "approved" ? "rejected" : "approved")
+                                }
+                              >
+                                {model.verificationStatus === "approved" ? "Reject profile" : "Approve profile"}
+                              </button>
+                            )}
+                            {model.userId ? (
+                              <button
+                                type="button"
+                                className="w-full rounded-[10px] px-3 py-2 text-left text-xs font-semibold text-[var(--status-danger-text)] hover:bg-[var(--status-danger-bg)]"
+                                onClick={() => void deleteModelAccount(model)}
+                              >
+                                Delete account
+                              </button>
+                            ) : null}
                           </div>
                         ) : null}
                       </td>

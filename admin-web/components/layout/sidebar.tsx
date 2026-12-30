@@ -54,6 +54,7 @@ type NavSingle = {
 
 const navStructure: (NavSingle | NavGroup)[] = [
   { kind: "link", href: "/dashboard", label: "Dashboard", icon: Home },
+  { kind: "link", href: "/analytics", label: "Live & ranks", icon: LineChart },
   {
     kind: "group",
     id: "all-user",
@@ -81,11 +82,13 @@ const navStructure: (NavSingle | NavGroup)[] = [
     icon: Landmark,
     items: [
       { href: "/finance/unit-prices", label: "Unit prices", icon: IndianRupee },
+      { href: "/finance/topup-packages", label: "Top-up packages", icon: Wallet },
       { href: "/finance/wallets", label: "Wallet", icon: Landmark },
       { href: "/finance/revenue", label: "Revenue", icon: LineChart },
     ],
   },
   { kind: "link", href: "/withdrawals", label: "Withdrawal", icon: Wallet },
+  { kind: "link", href: "/safety/reports", label: "Safety reports", icon: ShieldCheck },
   {
     kind: "group",
     id: "agencies",
@@ -104,8 +107,9 @@ const navStructure: (NavSingle | NavGroup)[] = [
     icon: Images,
     items: [
       { href: "/cms/banners", label: "Banner", icon: Images },
-      { href: "/cms/female-tutorials", label: "Model videos", icon: Images },
+      { href: "/cms/female-tutorials", label: "Tutorial videos", icon: Images },
       { href: "/cms/notice-board", label: "Notice board", icon: Images },
+      { href: "/cms/model-tiers", label: "Model tiers", icon: Sparkles },
       { href: "/cms/audio-verification-scripts", label: "Voice scripts", icon: Images },
       { href: "/cms/avatars", label: "Avatars", icon: CircleUserRound },
       { href: "/cms/faq", label: "FAQ", icon: HelpCircle },

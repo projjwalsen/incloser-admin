@@ -43,6 +43,7 @@ export function useDashboardData() {
     if (!state.summary || !state.charts) return false;
     return (
       state.summary.totalUsers === 0 &&
+      state.summary.totalMaleUsers === 0 &&
       state.summary.totalModels === 0 &&
       state.summary.pendingProfileVerifications === 0 &&
       state.summary.pendingAudioVerifications === 0 &&

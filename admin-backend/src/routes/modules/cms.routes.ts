@@ -5,6 +5,7 @@ import { audioVerificationScriptsController } from "../../controllers/audioVerif
 import { cmsController } from "../../controllers/cms.controller.js";
 import { femaleTutorialsController } from "../../controllers/femaleTutorials.controller.js";
 import { noticeBoardController } from "../../controllers/noticeBoard.controller.js";
+import { modelTiersController } from "../../controllers/modelTiers.controller.js";
 
 export const cmsRoutes = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024 } });
@@ -45,6 +46,9 @@ cmsRoutes.get("/cms/notice-board", noticeBoardController.list);
 cmsRoutes.post("/cms/notice-board", upload.single("image"), noticeBoardController.create);
 cmsRoutes.patch("/cms/notice-board/:id", upload.single("image"), noticeBoardController.update);
 cmsRoutes.delete("/cms/notice-board/:id", noticeBoardController.remove);
+
+cmsRoutes.get("/cms/model-tiers", modelTiersController.list);
+cmsRoutes.patch("/cms/model-tiers/:id", modelTiersController.update);
 
 cmsRoutes.get("/cms/audio-verification-scripts", audioVerificationScriptsController.list);
 cmsRoutes.patch(

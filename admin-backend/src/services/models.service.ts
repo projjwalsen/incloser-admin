@@ -1,6 +1,7 @@
 import type { FemaleModelDetail, FemaleModelSummary, PaginatedResult } from "@incloser/shared-types";
 import { resolveAudioPlaybackUrl } from "../lib/audioPlaybackUrl.js";
 import { resolveFemaleAvatarImageUrl } from "../lib/femaleAvatarImageUrl.js";
+import { buildPhoneSearchTerms } from "../lib/phoneSearch.js";
 import { isMissingRelationError } from "../lib/supabase-errors.js";
 import { getSupabaseAdminClient } from "../lib/supabase.js";
 import { syncModelUserAccountFromFemaleProfileId } from "./model-account-sync.service.js";
@@ -29,15 +30,33 @@ type ModelRecord = {
   audio_verification_duration_sec: number | null;
   created_at: string | null;
   updated_at: string | null;
-  users?: { phone: string | null; is_active?: boolean | null; is_onboarding_completed?: boolean | null } | Array<{
-    phone: string | null;
-    is_active?: boolean | null;
-    is_onboarding_completed?: boolean | null;
-  }> | null;
+  users?:
+    | {
+        phone: string | null;
+        is_active?: boolean | null;
+        is_onboarding_completed?: boolean | null;
+        wallets?:
+          | { rupee_balance?: number | string | null; token_balance?: number | string | null }
+          | { rupee_balance?: number | string | null; token_balance?: number | string | null }[]
+          | null;
+      }
+    | Array<{
+        phone: string | null;
+        is_active?: boolean | null;
+        is_onboarding_completed?: boolean | null;
+        wallets?:
+          | { rupee_balance?: number | string | null; token_balance?: number | string | null }
+          | { rupee_balance?: number | string | null; token_balance?: number | string | null }[]
+          | null;
+      }>
+    | null;
 };
 
 const MODEL_COLUMNS =
   "id,user_id,nickname,avatar_id,city,state,primary_language,secondary_languages,verification_status,audio_verification_url,audio_verification_duration_sec,created_at,updated_at,users(phone,is_active,is_onboarding_completed)";
+
+const MODEL_DETAIL_COLUMNS =
+  "id,user_id,nickname,avatar_id,city,state,primary_language,secondary_languages,verification_status,audio_verification_url,audio_verification_duration_sec,created_at,updated_at,users(phone,is_active,is_onboarding_completed,wallets(rupee_balance,token_balance))";
 
 function userEmbedFromRow(row: ModelRecord): {
   phone: string;
@@ -55,6 +74,15 @@ function userEmbedFromRow(row: ModelRecord): {
 
 function userPhoneFromRow(row: ModelRecord): string {
   return userEmbedFromRow(row).phone;
+}
+
+function walletBalanceInrFromRow(row: ModelRecord): number {
+  const u = row.users;
+  const embed = Array.isArray(u) ? u[0] : u;
+  const w = embed?.wallets;
+  const wallet = Array.isArray(w) ? w[0] : w;
+  const rupee = wallet?.rupee_balance != null ? Number(wallet.rupee_balance) : 0;
+  return Number.isFinite(rupee) ? rupee : 0;
 }
 
 function accountActivatedFromRow(row: ModelRecord): boolean {
@@ -81,6 +109,33 @@ function audioVerificationStatusFromLatest(
   if (latestDbStatus === "pending") return "review";
   if (hasAudioUrl) return "review";
   return "pending";
+}
+
+async function latestAudioRowByModelId(
+  supabase: ReturnType<typeof getSupabaseAdminClient>,
+  modelIds: string[],
+): Promise<Map<string, { status: string; id: string }>> {
+  const map = new Map<string, { status: string; id: string }>();
+  if (modelIds.length === 0) return map;
+  const { data, error } = await supabase
+    .from("audio_verifications")
+    .select("id,model_id,status")
+    .in("model_id", modelIds)
+    .order("updated_at", { ascending: false, nullsFirst: false });
+  if (error) {
+    if (!isMissingRelationError(error)) {
+      console.warn("[models] audio_verifications:", error.message);
+    }
+    return map;
+  }
+  for (const row of data ?? []) {
+    const modelId = (row as { model_id?: string }).model_id;
+    if (!modelId || map.has(modelId)) continue;
+    const id = (row as { id?: string }).id;
+    const status = (row as { status?: string }).status;
+    if (id && status) map.set(modelId, { id, status });
+  }
+  return map;
 }
 
 async function latestAudioStatusByModelId(
@@ -116,6 +171,7 @@ function toSummary(row: ModelRecord, latestAudioByModelId?: Map<string, string>)
   const latestAudio = latestAudioByModelId?.get(row.id);
   return {
     id: row.id,
+    userId: row.user_id ?? null,
     nickname: row.nickname ?? "Unknown",
     phone: userPhoneFromRow(row),
     city: row.city,
@@ -152,6 +208,8 @@ function toDetail(
     internalNotes: null,
     audioVerificationPlaybackUrl,
     audioVerificationDurationSec: row.audio_verification_duration_sec ?? null,
+    latestAudioVerificationId: null,
+    walletBalanceInr: walletBalanceInrFromRow(row),
   };
 }
 
@@ -171,8 +229,12 @@ export const modelsService = {
       .order(sortCol, { ascending: (params.sortDir ?? "desc") === "asc" });
 
     if (params.search?.trim()) {
-      const term = `%${params.search.trim()}%`;
-      query.or(`nickname.ilike.${term},city.ilike.${term},users.phone.ilike.${term}`);
+      const clauses = [
+        `nickname.ilike.%${params.search.trim()}%`,
+        `city.ilike.%${params.search.trim()}%`,
+        ...buildPhoneSearchTerms(params.search).map((term) => `users.phone.ilike.${term}`),
+      ];
+      query.or(clauses.join(","));
     }
     if (params.status) {
       // Postgres enum has no "review"; treat as in-queue pending.
@@ -202,13 +264,18 @@ export const modelsService = {
     const supabase = getSupabaseAdminClient();
     const { data, error } = await supabase
       .from("female_profiles")
-      .select(MODEL_COLUMNS)
+      .select(MODEL_DETAIL_COLUMNS)
       .eq("id", id)
       .maybeSingle<ModelRecord>();
     if (error) throw new Error(`Model detail query failed: ${error.message}`);
     if (!data) return null;
     const audioByModelId = await latestAudioStatusByModelId(supabase, [id]);
-    return toDetail(data, supabase, audioByModelId);
+    const audioRows = await latestAudioRowByModelId(supabase, [id]);
+    const detail = toDetail(data, supabase, audioByModelId);
+    return {
+      ...detail,
+      latestAudioVerificationId: audioRows.get(id)?.id ?? null,
+    };
   },
 
   async updateStatus(id: string, status: FemaleModelSummary["verificationStatus"]): Promise<FemaleModelDetail | null> {

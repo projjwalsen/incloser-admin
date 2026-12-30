@@ -1,4 +1,9 @@
-import type { FemaleModelDetail, FemaleModelSummary, PaginatedResult } from "@incloser/shared-types";
+import type {
+  FemaleModelDetail,
+  FemaleModelSummary,
+  ModelWalletCreditResult,
+  PaginatedResult,
+} from "@incloser/shared-types";
 import { adminGet, getAdminApiBaseUrl } from "@/lib/api-client";
 
 type ListModelsParams = {
@@ -44,6 +49,23 @@ export async function updateModelStatus(id: string, status: FemaleModelSummary["
   const json = (await response.json()) as { message?: string; data?: FemaleModelDetail };
   if (!response.ok || !json.data) {
     throw new Error(json.message ?? "Failed to update model status");
+  }
+  return json.data;
+}
+
+export async function creditModelWallet(modelId: string, input: { amountInr: number; reason: string }) {
+  const token = getAuthToken();
+  const response = await fetch(`${getAdminApiBaseUrl()}/models/${modelId}/wallet/credit`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+    body: JSON.stringify(input),
+  });
+  const json = (await response.json()) as { message?: string; data?: ModelWalletCreditResult };
+  if (!response.ok || !json.data) {
+    throw new Error(json.message ?? "Failed to credit model wallet");
   }
   return json.data;
 }

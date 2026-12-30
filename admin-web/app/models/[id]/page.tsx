@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import type { FemaleModelDetail } from "@incloser/shared-types";
-import { ArrowLeft, Mic } from "lucide-react";
+import { ArrowLeft, Mic, PlusCircle, Wallet } from "lucide-react";
 import { AdminShell } from "@/components/layout/admin-shell";
 import { PageContainer } from "@/components/layout/page-container";
 import { AdminUserAvatar } from "@/components/ui/admin-user-avatar";
@@ -13,7 +13,9 @@ import { CardShell } from "@/components/ui/card-shell";
 import { PrimaryButton } from "@/components/ui/primary-button";
 import { SecondaryButton } from "@/components/ui/secondary-button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { fetchModelById } from "@/lib/models-api";
+import { canCreditModelWallet, getAdminRole } from "@/lib/admin-session";
+import { creditModelWallet, fetchModelById } from "@/lib/models-api";
+import { deleteUserAccount } from "@/lib/users-api";
 import { fetchWithdrawals, type WithdrawalRowApi } from "@/lib/withdrawals-api";
 import {
   approveAudio,
@@ -54,6 +56,9 @@ type ModelDetail = {
   activity: { id: string; title: string; detail: string; time: string; tone: "success" | "warning" | "danger" | "info" }[];
   internalNotes: string | null;
   accountActivated: boolean;
+  userId: string | null;
+  latestAudioVerificationId: string | null;
+  walletBalanceInr: number;
 };
 
 function formatJoined(iso: string) {
@@ -105,6 +110,9 @@ function buildModelDetail(profile: FemaleModelDetail, withdrawalRows: Withdrawal
     activity: [],
     internalNotes: profile.internalNotes,
     accountActivated: profile.accountActivated,
+    userId: profile.userId,
+    latestAudioVerificationId: profile.latestAudioVerificationId,
+    walletBalanceInr: profile.walletBalanceInr ?? 0,
   };
 }
 
@@ -120,6 +128,15 @@ function withdrawalBadge(status: WithdrawalRowApi["status"]) {
   if (status === "approved") return { label: "Approved", variant: "info" as const };
   if (status === "pending") return { label: "Pending", variant: "warning" as const };
   return { label: "Rejected", variant: "danger" as const };
+}
+
+function FormField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">{label}</label>
+      {children}
+    </div>
+  );
 }
 
 export default function ModelDetailPage() {
@@ -138,6 +155,13 @@ export default function ModelDetailPage() {
   const [audioAction, setAudioAction] = useState<{ message: string; tone: "success" | "warning" | "danger" } | null>(null);
   const [profileVerifyToast, setProfileVerifyToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
   const [verifyIntent, setVerifyIntent] = useState<VerifyModalIntent | null>(null);
+  const [prizeOpen, setPrizeOpen] = useState(false);
+  const [prizeAmount, setPrizeAmount] = useState("");
+  const [prizeReason, setPrizeReason] = useState("");
+  const [prizeConfirmOpen, setPrizeConfirmOpen] = useState(false);
+  const [prizeToast, setPrizeToast] = useState<{ message: string; tone: "success" | "danger" } | null>(null);
+
+  const mayCreditWallet = canCreditModelWallet(getAdminRole());
 
   const loadProfile = useCallback(async (opts?: { silent?: boolean }) => {
     if (!id) return;
@@ -176,21 +200,19 @@ export default function ModelDetailPage() {
       setAudioError(null);
       const queue = await fetchAudioQueue();
       let hit = queue.find((q) => q.modelId === id) ?? null;
-      if (!hit?.audioUrl) {
-        const p = await fetchModelById(id);
-        if (p.audioVerificationPlaybackUrl) {
-          hit = {
-            id: hit?.id ?? "",
-            modelId: id,
-            nickname: p.nickname,
-            avatarImageUrl: p.avatarImageUrl,
-            submittedAt: hit?.submittedAt ?? "—",
-            duration: hit?.duration ?? "—",
-            status: hit?.status ?? "pending",
-            note: hit?.note ?? "",
-            audioUrl: p.audioVerificationPlaybackUrl,
-          };
-        }
+      const p = hit ? null : await fetchModelById(id);
+      if (!hit?.audioUrl && p?.audioVerificationPlaybackUrl) {
+        hit = {
+          id: hit?.id ?? p.latestAudioVerificationId ?? "",
+          modelId: id,
+          nickname: p.nickname,
+          avatarImageUrl: p.avatarImageUrl,
+          submittedAt: hit?.submittedAt ?? "—",
+          duration: hit?.duration ?? "—",
+          status: p.audioVerificationStatus ?? hit?.status ?? "pending",
+          note: hit?.note ?? "",
+          audioUrl: p.audioVerificationPlaybackUrl,
+        };
       }
       setAudioItem(hit);
     } catch (e) {
@@ -206,6 +228,20 @@ export default function ModelDetailPage() {
   const audioActionsEnabled = Boolean(
     audioItem?.id && playbackUrl && !audioItem.id.startsWith("av_fp_"),
   );
+
+  const onDeleteAccount = async () => {
+    if (!model?.userId) return;
+    const ok = window.confirm(
+      `Delete ${model.nickname} (${model.phone})? They can register again with the same mobile number.`,
+    );
+    if (!ok) return;
+    try {
+      await deleteUserAccount(model.userId);
+      window.location.href = "/models";
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete account");
+    }
+  };
 
   useEffect(() => {
     if (activeTab !== "audio") return;
@@ -227,7 +263,9 @@ export default function ModelDetailPage() {
   ];
 
   const runProfileVerifyAfterPassword = async (action: "approve" | "reject") => {
-    if (!model || model.profileVerification !== "pending") return;
+    if (!model) return;
+    if (action === "approve" && model.profileVerification === "approved") return;
+    if (action === "reject" && model.profileVerification === "rejected") return;
     if (action === "approve") await approveProfile(model.id);
     else await rejectProfile(model.id);
     setProfileVerifyToast({
@@ -347,9 +385,11 @@ export default function ModelDetailPage() {
               Share summary
             </SecondaryButton>
             {/* TODO: Backend quick-actions bundle not available yet */}
-            <PrimaryButton type="button" disabled title="Coming soon">
-              Quick actions
-            </PrimaryButton>
+            {model.userId ? (
+              <SecondaryButton type="button" className="text-[var(--status-danger-text)]" onClick={() => void onDeleteAccount()}>
+                Delete account
+              </SecondaryButton>
+            ) : null}
           </div>
         </div>
 
@@ -388,12 +428,59 @@ export default function ModelDetailPage() {
           </CardShell>
 
           <CardShell className="xl:col-span-12">
+            <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+              <div className="flex items-start gap-3">
+                <div className="flex size-12 items-center justify-center rounded-2xl bg-[#ecfdf5] text-[#059669]">
+                  <Wallet className="size-6" />
+                </div>
+                <div>
+                  <h2 className="text-heading-2 text-[var(--text-primary)]">Wallet balance</h2>
+                  <p className="mt-1 text-2xl font-bold text-[var(--text-primary)]">
+                    {formatInr(model.walletBalanceInr)}
+                  </p>
+                  <p className="text-body-sm text-[var(--text-muted)]">
+                    Withdrawable INR balance on the linked user wallet. Manual credits are logged as prize / adjustment.
+                  </p>
+                </div>
+              </div>
+              {mayCreditWallet ? (
+                <PrimaryButton
+                  type="button"
+                  className="gap-2 shrink-0"
+                  disabled={!model.userId}
+                  onClick={() => {
+                    setPrizeAmount("");
+                    setPrizeReason("");
+                    setPrizeOpen(true);
+                  }}
+                >
+                  <PlusCircle className="size-4" />
+                  Add prize money
+                </PrimaryButton>
+              ) : null}
+            </div>
+            {prizeToast ? (
+              <p
+                className={`mt-4 rounded-[14px] px-3 py-2 text-sm font-semibold ${
+                  prizeToast.tone === "success"
+                    ? "bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
+                    : "bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
+                }`}
+              >
+                {prizeToast.message}
+              </p>
+            ) : null}
+            {!model.userId ? (
+              <p className="mt-3 text-sm text-[var(--status-warning-text)]">No linked user — cannot credit wallet.</p>
+            ) : null}
+          </CardShell>
+
+          <CardShell className="xl:col-span-12">
             <div className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
               <div>
                 <h2 className="text-heading-2 text-[var(--text-primary)]">Earnings snapshot</h2>
                 <p className="text-body-sm text-[var(--text-muted)]">
-                  {/* TODO: GET /api/admin/models/:id/earnings (or finance) not implemented — placeholders until backend exists */}
-                  Aggregates will load here when a model-scoped earnings API is available.
+                  Session aggregates will load here when a model-scoped earnings API is available.
                 </p>
               </div>
               <StatusBadge label="Last refreshed · live profile" variant="info" />
@@ -554,13 +641,26 @@ export default function ModelDetailPage() {
                         </SecondaryButton>
                       </div>
                     </>
+                  ) : model.profileVerification === "rejected" ? (
+                    <>
+                      <p className="text-sm text-[var(--text-secondary)]">
+                        This profile was rejected (often by mistake). It will not appear under{" "}
+                        <strong>Verification → Profile</strong> until status changes. You can approve it here to
+                        continue review.
+                      </p>
+                      <PrimaryButton
+                        type="button"
+                        className="mt-3 w-full sm:w-auto"
+                        onClick={() => setVerifyIntent({ kind: "profile", action: "approve" })}
+                      >
+                        Approve profile
+                      </PrimaryButton>
+                    </>
                   ) : (
                     <p className="text-sm text-[var(--text-secondary)]">
                       {model.profileVerification === "approved"
                         ? "This profile is already approved. Use the audio queue or the Audio tab for voice review."
-                        : model.profileVerification === "rejected"
-                          ? "This profile was rejected. The model must resubmit from the app before it can appear as pending again."
-                          : "No pending profile action for this state. Use the profile queue for bulk review."}
+                        : "No pending profile action for this state. Use the profile queue for bulk review."}
                     </p>
                   )}
 
@@ -609,14 +709,22 @@ export default function ModelDetailPage() {
                 <div className="space-y-4 rounded-[18px] border border-[#e7ecff] bg-white p-5">
                   <h3 className="text-lg font-semibold text-[var(--text-primary)]">Review actions</h3>
                   <p className="text-sm text-[var(--text-secondary)]">Uses the same verification endpoints as the audio queue page.</p>
+                  {model.audioVerification === "rejected" && model.latestAudioVerificationId ? (
+                    <p className="text-sm text-[var(--status-danger-text)]">
+                      Audio was rejected. Approve below after reverification review, or ask the model to email support.
+                    </p>
+                  ) : null}
                   <div className="flex flex-col gap-2 sm:flex-row">
                     <PrimaryButton
                       type="button"
                       className="flex-1"
-                      disabled={!audioActionsEnabled}
-                      onClick={() => audioItem && setVerifyIntent({ kind: "audio", action: "approve", queueItemId: audioItem.id })}
+                      disabled={!audioActionsEnabled && !model.latestAudioVerificationId}
+                      onClick={() => {
+                        const queueId = audioItem?.id || model.latestAudioVerificationId;
+                        if (queueId) setVerifyIntent({ kind: "audio", action: "approve", queueItemId: queueId });
+                      }}
                     >
-                      Approve
+                      {model.audioVerification === "rejected" ? "Re-approve audio" : "Approve"}
                     </PrimaryButton>
                     <SecondaryButton
                       type="button"
@@ -768,6 +876,84 @@ export default function ModelDetailPage() {
             } else {
               await runAudioActionAfterPassword(verifyIntent.action, verifyIntent.queueItemId);
             }
+          }}
+        />
+      ) : null}
+
+      {prizeOpen && model ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-[20px] border border-white/80 bg-white p-6 shadow-xl">
+            <h2 className="text-heading-2 text-[var(--text-primary)]">Add prize money</h2>
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              Credits {model.nickname}&apos;s wallet immediately. Recorded as an admin adjustment with your note.
+            </p>
+            <div className="mt-4 space-y-3">
+              <FormField label="Amount (INR)">
+                <input
+                  className="soft-input w-full"
+                  type="number"
+                  min={1}
+                  max={500000}
+                  step={1}
+                  value={prizeAmount}
+                  onChange={(e) => setPrizeAmount(e.target.value)}
+                  placeholder="e.g. 500"
+                />
+              </FormField>
+              <FormField label="Reason (shown in ledger meta)">
+                <textarea
+                  className="soft-input min-h-[88px] w-full"
+                  value={prizeReason}
+                  onChange={(e) => setPrizeReason(e.target.value)}
+                  placeholder="Contest winner — December leaderboard"
+                />
+              </FormField>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <SecondaryButton type="button" onClick={() => setPrizeOpen(false)}>
+                Cancel
+              </SecondaryButton>
+              <PrimaryButton
+                type="button"
+                onClick={() => {
+                  const amt = Number(prizeAmount);
+                  if (!Number.isFinite(amt) || amt <= 0) {
+                    setPrizeToast({ message: "Enter a valid amount in INR.", tone: "danger" });
+                    return;
+                  }
+                  if (prizeReason.trim().length < 3) {
+                    setPrizeToast({ message: "Enter a reason (at least 3 characters).", tone: "danger" });
+                    return;
+                  }
+                  setPrizeOpen(false);
+                  setPrizeConfirmOpen(true);
+                }}
+              >
+                Continue
+              </PrimaryButton>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {prizeConfirmOpen && model ? (
+        <AdminPasswordConfirmModal
+          open
+          onOpenChange={setPrizeConfirmOpen}
+          title="Confirm wallet credit"
+          description={`Add ${formatInr(Number(prizeAmount) || 0)} to ${model.nickname}? Reason: ${prizeReason.trim()}`}
+          confirmLabel="Credit wallet"
+          onAfterVerified={async () => {
+            const result = await creditModelWallet(id, {
+              amountInr: Number(prizeAmount),
+              reason: prizeReason.trim(),
+            });
+            setModel((m) => (m ? { ...m, walletBalanceInr: result.newBalanceInr } : m));
+            setPrizeToast({
+              message: `Credited ${formatInr(result.amountInr)}. New balance: ${formatInr(result.newBalanceInr)}.`,
+              tone: "success",
+            });
+            await loadProfile({ silent: true });
           }}
         />
       ) : null}

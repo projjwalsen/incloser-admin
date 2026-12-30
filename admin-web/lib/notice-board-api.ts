@@ -1,4 +1,4 @@
-import type { CmsNoticeBoardItem } from "@incloser/shared-types";
+import type { CmsNoticeBoardItem, CmsNoticeDisplayStyle } from "@incloser/shared-types";
 import { adminGet, getAdminApiBaseUrl } from "@/lib/api-client";
 
 function getAuthToken(): string | null {
@@ -37,48 +37,61 @@ async function requestDelete(path: string): Promise<void> {
   }
 }
 
-export function fetchNoticeBoardItems() {
-  return adminGet<CmsNoticeBoardItem[]>("/cms/notice-board");
-}
-
-export function createNoticeBoardItem(input: {
+export type NoticeBoardWriteInput = {
   image?: File;
   title: string;
-  subtitle?: string;
+  subtitle?: string | null;
   accent: string;
-  actionKey?: string;
+  actionKey?: string | null;
+  iconKey: string;
+  detailBody?: string | null;
+  cardCtaLabel: string;
+  detailCtaLabel?: string | null;
+  detailCtaUrl?: string | null;
+  displayStyle: CmsNoticeDisplayStyle;
   sortOrder: number;
   isActive: boolean;
-}) {
-  const form = new FormData();
+};
+
+function appendNoticeFields(form: FormData, input: NoticeBoardWriteInput) {
   if (input.image) form.set("image", input.image);
   form.set("title", input.title);
   if (input.subtitle) form.set("subtitle", input.subtitle);
   form.set("accent", input.accent);
   if (input.actionKey) form.set("actionKey", input.actionKey);
+  form.set("iconKey", input.iconKey);
+  if (input.detailBody) form.set("detailBody", input.detailBody);
+  form.set("cardCtaLabel", input.cardCtaLabel);
+  if (input.detailCtaLabel) form.set("detailCtaLabel", input.detailCtaLabel);
+  if (input.detailCtaUrl) form.set("detailCtaUrl", input.detailCtaUrl);
+  form.set("displayStyle", input.displayStyle);
   form.set("sortOrder", String(input.sortOrder));
   form.set("isActive", String(input.isActive));
+}
+
+export function fetchNoticeBoardItems() {
+  return adminGet<CmsNoticeBoardItem[]>("/cms/notice-board");
+}
+
+export function createNoticeBoardItem(input: NoticeBoardWriteInput) {
+  const form = new FormData();
+  appendNoticeFields(form, input);
   return requestWithForm<CmsNoticeBoardItem>("/cms/notice-board", "POST", form);
 }
 
-export function updateNoticeBoardItem(
-  id: string,
-  input: {
-    image?: File;
-    title?: string;
-    subtitle?: string | null;
-    accent?: string;
-    actionKey?: string | null;
-    sortOrder?: number;
-    isActive?: boolean;
-  },
-) {
+export function updateNoticeBoardItem(id: string, input: Partial<NoticeBoardWriteInput>) {
   const form = new FormData();
   if (input.image) form.set("image", input.image);
   if (input.title !== undefined) form.set("title", input.title);
   if (input.subtitle !== undefined) form.set("subtitle", input.subtitle ?? "");
   if (input.accent !== undefined) form.set("accent", input.accent);
   if (input.actionKey !== undefined) form.set("actionKey", input.actionKey ?? "");
+  if (input.iconKey !== undefined) form.set("iconKey", input.iconKey);
+  if (input.detailBody !== undefined) form.set("detailBody", input.detailBody ?? "");
+  if (input.cardCtaLabel !== undefined) form.set("cardCtaLabel", input.cardCtaLabel);
+  if (input.detailCtaLabel !== undefined) form.set("detailCtaLabel", input.detailCtaLabel ?? "");
+  if (input.detailCtaUrl !== undefined) form.set("detailCtaUrl", input.detailCtaUrl ?? "");
+  if (input.displayStyle !== undefined) form.set("displayStyle", input.displayStyle);
   if (input.sortOrder !== undefined) form.set("sortOrder", String(input.sortOrder));
   if (input.isActive !== undefined) form.set("isActive", String(input.isActive));
   return requestWithForm<CmsNoticeBoardItem>(`/cms/notice-board/${id}`, "PATCH", form);

@@ -3,8 +3,17 @@ import type { DashboardCharts, DashboardSummary } from "@incloser/shared-types";
 import { isLikelySupabaseInfraFailure, isMissingRelationError, pgErrorText } from "../lib/supabase-errors.js";
 import { getSupabaseAdminClient } from "../lib/supabase.js";
 
-function isoDateOnly(date: Date): string {
-  return date.toISOString().slice(0, 10);
+const IST_TIME_ZONE = "Asia/Kolkata";
+
+/** Calendar day key in IST (YYYY-MM-DD) for bucketing timestamptz rows. */
+function dayKeyFromIso(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-CA", { timeZone: IST_TIME_ZONE });
+}
+
+function isoDateOnlyInIst(date: Date): string {
+  return dayKeyFromIso(date.toISOString());
 }
 
 function startOfTodayIso(): string {
@@ -19,8 +28,8 @@ function buildLastNDays(n: number): { key: string; label: string }[] {
     const d = new Date();
     d.setDate(d.getDate() - i);
     days.push({
-      key: isoDateOnly(d),
-      label: d.toLocaleDateString("en-IN", { weekday: "short" }),
+      key: isoDateOnlyInIst(d),
+      label: d.toLocaleDateString("en-IN", { weekday: "short", timeZone: IST_TIME_ZONE }),
     });
   }
   return days;
@@ -29,8 +38,10 @@ function buildLastNDays(n: number): { key: string; label: string }[] {
 function emptyDashboardSummary(): DashboardSummary {
   return {
     totalUsers: 0,
+    totalMaleUsers: 0,
     totalModels: 0,
     newRegistrationsToday: 0,
+    newMaleRegistrationsToday: 0,
     pendingProfileVerifications: 0,
     pendingAudioVerifications: 0,
     pendingWithdrawals: 0,
@@ -55,32 +66,89 @@ const SESSION_CHARGE_SOURCES = new Set([
   "call_charge",
 ]);
 
-function groupByDayCount(rows: Array<Record<string, unknown>>, fieldCandidates: string[]): Map<string, number> {
+type SupabaseAdmin = ReturnType<typeof getSupabaseAdminClient>;
+
+async function fetchRowsSince(
+  supabase: SupabaseAdmin,
+  table: string,
+  select: string,
+  sinceIso: string,
+  options?: {
+    dateColumn?: string;
+    pageSize?: number;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    applyFilter?: (query: any) => any;
+  }
+): Promise<Array<Record<string, unknown>>> {
+  const dateColumn = options?.dateColumn ?? "created_at";
+  const pageSize = options?.pageSize ?? 1000;
+  const rows: Array<Record<string, unknown>> = [];
+  let from = 0;
+
+  while (true) {
+    let query = supabase.from(table).select(select).gte(dateColumn, sinceIso).order(dateColumn, {
+      ascending: true,
+    });
+    if (options?.applyFilter) {
+      query = options.applyFilter(query);
+    }
+    const { data, error } = await query.range(from, from + pageSize - 1);
+    if (error) throw error;
+    const batch = (data ?? []) as unknown as Array<Record<string, unknown>>;
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+    if (from > 100_000) break;
+  }
+
+  return rows;
+}
+
+function dayKeyFromRow(row: Record<string, unknown>, fieldCandidates: string[]): string {
+  const raw = fieldCandidates.map((key) => row[key]).find((v) => typeof v === "string") as string | undefined;
+  if (!raw) return "";
+  return dayKeyFromIso(raw);
+}
+
+function groupByDayCountIst(rows: Array<Record<string, unknown>>, fieldCandidates: string[]): Map<string, number> {
   const map = new Map<string, number>();
   for (const row of rows) {
-    const raw = fieldCandidates.map((key) => row[key]).find((v) => typeof v === "string") as string | undefined;
-    if (!raw) continue;
-    const key = raw.slice(0, 10);
+    const key = dayKeyFromRow(row, fieldCandidates);
+    if (!key) continue;
     map.set(key, (map.get(key) ?? 0) + 1);
   }
   return map;
 }
 
-function groupByDayAmount(
+function groupByDayAmountIst(
   rows: Array<Record<string, unknown>>,
   dateFieldCandidates: string[],
-  amountField = "amount"
+  amountField = "amount_rupees"
 ): Map<string, number> {
   const map = new Map<string, number>();
   for (const row of rows) {
-    const raw = dateFieldCandidates.map((key) => row[key]).find((v) => typeof v === "string") as string | undefined;
-    if (!raw) continue;
+    const key = dayKeyFromRow(row, dateFieldCandidates);
+    if (!key) continue;
     const amount = Math.abs(Number(row[amountField] ?? row.amount ?? 0));
     if (!Number.isFinite(amount)) continue;
-    const key = raw.slice(0, 10);
     map.set(key, (map.get(key) ?? 0) + amount);
   }
   return map;
+}
+
+function asPostgrestError(err: unknown): PostgrestError {
+  if (err && typeof err === "object" && "message" in err) {
+    return err as PostgrestError;
+  }
+  return { message: String(err) } as PostgrestError;
+}
+
+function isRevenueTransaction(row: Record<string, unknown>): boolean {
+  const source = String(row.source ?? "");
+  const type = String(row.transaction_type ?? "").toLowerCase();
+  if (SESSION_CHARGE_SOURCES.has(source) && type === "debit") return true;
+  if ((source === "topup" || source === "token_purchase") && type === "credit") return true;
+  return false;
 }
 
 export const dashboardService = {
@@ -90,19 +158,27 @@ export const dashboardService = {
 
     const [
       usersCountRes,
+      maleUsersCountRes,
       modelsCountRes,
       pendingProfilesRes,
       pendingAudioRes,
       pendingWithdrawalsRes,
       newUsersTodayRes,
+      newMaleUsersTodayRes,
       todayTxRes,
     ] = await Promise.all([
       supabase.from("users").select("id", { count: "exact", head: true }),
+      supabase.from("users").select("id", { count: "exact", head: true }).eq("role", "user"),
       supabase.from("female_profiles").select("id", { count: "exact", head: true }),
       supabase.from("female_profiles").select("id", { count: "exact", head: true }).eq("verification_status", "pending"),
       supabase.from("audio_verifications").select("id", { count: "exact", head: true }).eq("status", "pending"),
       supabase.from("withdrawals").select("id", { count: "exact", head: true }).eq("status", "pending"),
       supabase.from("users").select("id", { count: "exact", head: true }).gte("created_at", todayIso),
+      supabase
+        .from("users")
+        .select("id", { count: "exact", head: true })
+        .eq("role", "user")
+        .gte("created_at", todayIso),
       supabase
         .from("wallet_transactions")
         .select("amount_rupees,source,transaction_type")
@@ -115,11 +191,13 @@ export const dashboardService = {
     const summaryDegraded = new Set<string>();
     for (const [label, res] of [
       ["users", usersCountRes],
+      ["users (male)", maleUsersCountRes],
       ["female_profiles", modelsCountRes],
       ["female_profiles (pending)", pendingProfilesRes],
       ["audio_verifications", pendingAudioRes],
       ["withdrawals", pendingWithdrawalsRes],
       ["users (today)", newUsersTodayRes],
+      ["users (male today)", newMaleUsersTodayRes],
       ["wallet_transactions", todayTxRes],
     ] as const) {
       const err = res.error;
@@ -175,8 +253,10 @@ export const dashboardService = {
 
     return {
       totalUsers: countOrZero("users", usersCountRes),
+      totalMaleUsers: countOrZero("users (male)", maleUsersCountRes),
       totalModels: countOrZero("female_profiles", modelsCountRes),
       newRegistrationsToday: countOrZero("users (today)", newUsersTodayRes),
+      newMaleRegistrationsToday: countOrZero("users (male today)", newMaleUsersTodayRes),
       pendingProfileVerifications: countOrZero("female_profiles (pending)", pendingProfilesRes),
       pendingAudioVerifications: countOrZero("audio_verifications", pendingAudioRes),
       pendingWithdrawals: countOrZero("withdrawals", pendingWithdrawalsRes),
@@ -193,60 +273,65 @@ export const dashboardService = {
     oldest.setHours(0, 0, 0, 0);
     const oldestIso = oldest.toISOString();
 
-    const [usersRes, txRes, profileVerRes, audioVerRes] = await Promise.all([
-      supabase.from("users").select("created_at").gte("created_at", oldestIso),
-      supabase
-        .from("wallet_transactions")
-        .select("created_at,amount_rupees,source,transaction_type")
-        .gte("created_at", oldestIso)
-        .limit(10_000),
-      supabase.from("female_profiles").select("created_at,updated_at").gte("created_at", oldestIso),
-      supabase.from("audio_verifications").select("created_at,updated_at").gte("created_at", oldestIso),
-    ]);
+    const load = async (
+      label: string,
+      loader: () => Promise<Array<Record<string, unknown>>>
+    ): Promise<Array<Record<string, unknown>>> => {
+      try {
+        return await loader();
+      } catch (err) {
+        const pgErr = asPostgrestError(err);
+        if (isLikelySupabaseInfraFailure(pgErr)) {
+          console.warn("[dashboard] charts: Supabase unreachable, using empty trends:", pgErrorText(pgErr));
+          throw err;
+        }
+        if (isMissingRelationError(pgErr)) {
+          console.warn(`[dashboard] charts: skipping missing relation (${label}):`, pgErrorText(pgErr));
+          return [];
+        }
+        console.warn(`[dashboard] charts: ${label} failed:`, pgErrorText(pgErr));
+        return [];
+      }
+    };
 
-    let skipTransactionsCharts = false;
-    const chartsDegraded = new Set<string>();
-    for (const [label, res] of [
-      ["users", usersRes],
-      ["wallet_transactions", txRes],
-      ["female_profiles", profileVerRes],
-      ["audio_verifications", audioVerRes],
-    ] as const) {
-      const err = res.error;
-      if (!err) continue;
-      if (isLikelySupabaseInfraFailure(err)) {
-        console.warn("[dashboard] charts: Supabase unreachable, using empty trends:", pgErrorText(err));
-        return emptyDashboardCharts();
-      }
-      if (label === "wallet_transactions") {
-        console.warn("[dashboard] charts: wallet_transactions skipped:", pgErrorText(err));
-        skipTransactionsCharts = true;
-        continue;
-      }
-      if (isMissingRelationError(err)) {
-        console.warn(`[dashboard] charts: skipping missing relation (${label}):`, pgErrorText(err));
-        chartsDegraded.add(label);
-        continue;
-      }
-      console.warn(`[dashboard] charts: ${label} failed, using empty series for that source:`, pgErrorText(err));
-      chartsDegraded.add(label);
+    let maleUserRows: Array<Record<string, unknown>> = [];
+    let txRowsCharts: Array<Record<string, unknown>> = [];
+    let profileRows: Array<Record<string, unknown>> = [];
+    let audioRows: Array<Record<string, unknown>> = [];
+
+    try {
+      [maleUserRows, txRowsCharts, profileRows, audioRows] = await Promise.all([
+        load("users (male)", () =>
+          fetchRowsSince(supabase, "users", "created_at", oldestIso, {
+            applyFilter: (q) => q.eq("role", "user"),
+          })
+        ),
+        load("wallet_transactions", () =>
+          fetchRowsSince(
+            supabase,
+            "wallet_transactions",
+            "created_at,amount_rupees,source,transaction_type",
+            oldestIso
+          )
+        ),
+        load("female_profiles", () =>
+          fetchRowsSince(supabase, "female_profiles", "created_at", oldestIso)
+        ),
+        load("audio_verifications", () =>
+          fetchRowsSince(supabase, "audio_verifications", "submitted_at,created_at", oldestIso, {
+            dateColumn: "submitted_at",
+          })
+        ),
+      ]);
+    } catch {
+      return emptyDashboardCharts();
     }
 
-    const userRows = (chartsDegraded.has("users") ? [] : (usersRes.data ?? [])) as Array<Record<string, unknown>>;
-    const txRowsCharts = (skipTransactionsCharts ? [] : (txRes.data ?? [])) as Array<Record<string, unknown>>;
-    const chargeRows = txRowsCharts.filter((row) => {
-      const source = String(row.source ?? "");
-      const type = String(row.transaction_type ?? "").toLowerCase();
-      if (SESSION_CHARGE_SOURCES.has(source) && type === "debit") return true;
-      return (source === "topup" || source === "token_purchase") && type === "credit";
-    });
-    const profileRows = (chartsDegraded.has("female_profiles") ? [] : (profileVerRes.data ?? [])) as Array<Record<string, unknown>>;
-    const audioRows = (chartsDegraded.has("audio_verifications") ? [] : (audioVerRes.data ?? [])) as Array<Record<string, unknown>>;
-
-    const registrationsByDay = groupByDayCount(userRows, ["created_at"]);
-    const revenueByDay = groupByDayAmount(chargeRows, ["created_at"], "amount_rupees");
-    const profileByDay = groupByDayCount(profileRows, ["updated_at", "created_at"]);
-    const audioByDay = groupByDayCount(audioRows, ["updated_at", "created_at"]);
+    const chargeRows = txRowsCharts.filter(isRevenueTransaction);
+    const registrationsByDay = groupByDayCountIst(maleUserRows, ["created_at"]);
+    const revenueByDay = groupByDayAmountIst(chargeRows, ["created_at"], "amount_rupees");
+    const profileByDay = groupByDayCountIst(profileRows, ["created_at"]);
+    const audioByDay = groupByDayCountIst(audioRows, ["submitted_at", "created_at"]);
 
     const verificationByDay = new Map<string, number>();
     for (const { key } of days) {

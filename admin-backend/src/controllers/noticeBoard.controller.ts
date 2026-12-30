@@ -1,9 +1,20 @@
 import type { Request, Response } from "express";
+import type { CmsNoticeDisplayStyle } from "@incloser/shared-types";
 import { noticeBoardService, type UpdateNoticeInput } from "../services/noticeBoard.service.js";
 import { createAuditLog } from "../services/audit-logs.service.js";
 import { fail, ok } from "../utils/http.js";
 
 type RequestWithAdmin = Request & { admin?: { id: string; email: string } };
+
+function parseDisplayStyle(body: Record<string, unknown>): CmsNoticeDisplayStyle {
+  const raw = body.displayStyle;
+  return raw === "highlight_banner" ? "highlight_banner" : "growth_card";
+}
+
+function parseOptionalString(body: Record<string, unknown>, key: string): string | undefined {
+  if (!(key in body)) return undefined;
+  return typeof body[key] === "string" ? body[key] : undefined;
+}
 
 export const noticeBoardController = {
   async list(_req: Request, res: Response) {
@@ -23,6 +34,12 @@ export const noticeBoardController = {
     const subtitle = typeof body.subtitle === "string" ? body.subtitle : null;
     const accent = typeof body.accent === "string" ? body.accent : "#DB2777";
     const actionKey = typeof body.actionKey === "string" ? body.actionKey : null;
+    const iconKey = typeof body.iconKey === "string" ? body.iconKey : "bulb-outline";
+    const detailBody = typeof body.detailBody === "string" ? body.detailBody : null;
+    const cardCtaLabel = typeof body.cardCtaLabel === "string" ? body.cardCtaLabel : "Learn more";
+    const detailCtaLabel = typeof body.detailCtaLabel === "string" ? body.detailCtaLabel : null;
+    const detailCtaUrl = typeof body.detailCtaUrl === "string" ? body.detailCtaUrl : null;
+    const displayStyle = parseDisplayStyle(body);
     const sortOrder = typeof body.sortOrder === "number" ? body.sortOrder : Number(body.sortOrder);
     const isActive = typeof body.isActive === "boolean" ? body.isActive : body.isActive === "true";
 
@@ -42,6 +59,12 @@ export const noticeBoardController = {
         subtitle,
         accent,
         actionKey,
+        iconKey,
+        detailBody,
+        cardCtaLabel,
+        detailCtaLabel,
+        detailCtaUrl,
+        displayStyle,
         sortOrder,
         isActive,
       });
@@ -89,6 +112,22 @@ export const noticeBoardController = {
     }
     if ("actionKey" in body) {
       patch.actionKey = typeof body.actionKey === "string" ? body.actionKey : null;
+    }
+    const iconKey = parseOptionalString(body, "iconKey");
+    if (iconKey !== undefined) patch.iconKey = iconKey;
+    if ("detailBody" in body) {
+      patch.detailBody = typeof body.detailBody === "string" ? body.detailBody : null;
+    }
+    const cardCtaLabel = parseOptionalString(body, "cardCtaLabel");
+    if (cardCtaLabel !== undefined) patch.cardCtaLabel = cardCtaLabel;
+    if ("detailCtaLabel" in body) {
+      patch.detailCtaLabel = typeof body.detailCtaLabel === "string" ? body.detailCtaLabel : null;
+    }
+    if ("detailCtaUrl" in body) {
+      patch.detailCtaUrl = typeof body.detailCtaUrl === "string" ? body.detailCtaUrl : null;
+    }
+    if ("displayStyle" in body) {
+      patch.displayStyle = parseDisplayStyle(body);
     }
     if ("sortOrder" in body) {
       const n = typeof body.sortOrder === "number" ? body.sortOrder : Number(body.sortOrder);

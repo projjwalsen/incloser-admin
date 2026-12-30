@@ -55,6 +55,10 @@ export function isSuperAdminRole(role: AdminRole | null): boolean {
   return role === "super_admin";
 }
 
+export function canCreditModelWallet(role: AdminRole | null): boolean {
+  return role === "super_admin" || role === "finance_admin";
+}
+
 export function canManageAgencyPayouts(role: AdminRole | null): boolean {
   return isSuperAdminRole(role);
 }
@@ -74,6 +78,7 @@ export function canAccessNav(href: string, role: AdminRole | null): boolean {
 
   const operationsAllowed = [
     "/dashboard",
+    "/analytics",
     "/agencies",
     "/verification/profile",
     "/verification/audio",

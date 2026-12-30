@@ -14,6 +14,7 @@ export function Topbar() {
   const isVerificationAudio = pathname.startsWith("/verification/audio");
   const isWithdrawals = pathname.startsWith("/withdrawals");
   const isFinanceUnitPrices = pathname.startsWith("/finance/unit-prices");
+  const isFinanceTopupPackages = pathname.startsWith("/finance/topup-packages");
   const isFinanceWallets = pathname.startsWith("/finance/wallets");
   const isFinanceRevenue = pathname.startsWith("/finance/revenue");
   const isCmsBanners = pathname.startsWith("/cms/banners");
@@ -23,6 +24,7 @@ export function Topbar() {
   const isCmsVoiceScripts = pathname.startsWith("/cms/audio-verification-scripts");
   const isCmsTutorials = pathname.startsWith("/cms/female-tutorials");
   const isCmsNoticeBoard = pathname.startsWith("/cms/notice-board");
+  const isCmsModelTiers = pathname.startsWith("/cms/model-tiers");
   const isSettings = pathname.startsWith("/settings");
   const isAuditLogs = pathname.startsWith("/audit-logs");
   const title = isModelDetail
@@ -35,6 +37,8 @@ export function Topbar() {
           ? "Withdrawals"
           : isFinanceUnitPrices
             ? "Finance · Unit prices"
+            : isFinanceTopupPackages
+              ? "Finance · Top-up packages"
             : isFinanceWallets
             ? "Finance · Wallets"
             : isFinanceRevenue
@@ -47,6 +51,8 @@ export function Topbar() {
                   ? "CMS · Model videos"
                 : isCmsNoticeBoard
                   ? "CMS · Notice board"
+                : isCmsModelTiers
+                  ? "CMS · Model tiers"
                 : isCmsAvatars
                   ? "CMS · Avatars"
                 : isCmsFaq
@@ -74,6 +80,8 @@ export function Topbar() {
           ? "Approve, reject, mark paid, and keep finance audit trails tight."
           : isFinanceUnitPrices
             ? "Set per-minute text, voice, and video rates plus model payout fees."
+            : isFinanceTopupPackages
+              ? "Create and edit wallet recharge packs shown in the male app."
             : isFinanceWallets
             ? "Monitor wallet balances, velocity, and account states across the user base."
             : isFinanceRevenue
@@ -111,6 +119,8 @@ export function Topbar() {
           ? "Search withdrawals, models, payout ids..."
           : isFinanceUnitPrices
             ? "Search unit price settings…"
+            : isFinanceTopupPackages
+              ? "Search top-up packages…"
             : isFinanceWallets
             ? "Search wallets, ledgers, user ids..."
             : isFinanceRevenue

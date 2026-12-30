@@ -1,11 +1,11 @@
-import type { CmsNoticeBoardItem } from "@incloser/shared-types";
+import type { CmsNoticeBoardItem, CmsNoticeDisplayStyle } from "@incloser/shared-types";
 import { randomUUID } from "node:crypto";
 import { deleteCmsMedia, uploadCmsMedia } from "../lib/cmsMediaStorage.js";
 import { isMissingRelationError, pgErrorText } from "../lib/supabase-errors.js";
 import { getSupabaseAdminClient } from "../lib/supabase.js";
 
 const TABLE_SETUP =
-  "Notice board table is missing: run `supabase/cms_female_home.sql` in the Supabase SQL editor, then reload.";
+  "Notice board table is missing: run `supabase/cms_female_home.sql` and `supabase/cms_notice_board_growth_v2.sql` in the Supabase SQL editor, then reload.";
 
 type NoticeRecord = {
   id: string;
@@ -15,11 +15,21 @@ type NoticeRecord = {
   image_path: string | null;
   accent: string;
   action_key: string | null;
+  icon_key: string | null;
+  detail_body: string | null;
+  card_cta_label: string | null;
+  detail_cta_label: string | null;
+  detail_cta_url: string | null;
+  display_style: string | null;
   sort_order: number;
   is_active: boolean;
   created_at: string;
   updated_at: string | null;
 };
+
+function parseDisplayStyle(raw: string | null | undefined): CmsNoticeDisplayStyle {
+  return raw === "highlight_banner" ? "highlight_banner" : "growth_card";
+}
 
 function mapRow(row: NoticeRecord): CmsNoticeBoardItem {
   return {
@@ -29,6 +39,12 @@ function mapRow(row: NoticeRecord): CmsNoticeBoardItem {
     imageUrl: row.image_url,
     accent: row.accent,
     actionKey: row.action_key,
+    iconKey: row.icon_key?.trim() || "bulb-outline",
+    detailBody: row.detail_body,
+    cardCtaLabel: row.card_cta_label?.trim() || "Learn more",
+    detailCtaLabel: row.detail_cta_label,
+    detailCtaUrl: row.detail_cta_url,
+    displayStyle: parseDisplayStyle(row.display_style),
     sortOrder: row.sort_order,
     isActive: row.is_active,
     createdAt: row.created_at,
@@ -37,7 +53,7 @@ function mapRow(row: NoticeRecord): CmsNoticeBoardItem {
 }
 
 const SELECT_COLS =
-  "id,title,subtitle,image_url,image_path,accent,action_key,sort_order,is_active,created_at,updated_at";
+  "id,title,subtitle,image_url,image_path,accent,action_key,icon_key,detail_body,card_cta_label,detail_cta_label,detail_cta_url,display_style,sort_order,is_active,created_at,updated_at";
 
 export type CreateNoticeInput = {
   image?: {
@@ -49,6 +65,12 @@ export type CreateNoticeInput = {
   subtitle: string | null;
   accent: string;
   actionKey: string | null;
+  iconKey: string;
+  detailBody: string | null;
+  cardCtaLabel: string;
+  detailCtaLabel: string | null;
+  detailCtaUrl: string | null;
+  displayStyle: CmsNoticeDisplayStyle;
   sortOrder: number;
   isActive: boolean;
 };
@@ -63,6 +85,12 @@ export type UpdateNoticeInput = {
   subtitle?: string | null;
   accent?: string;
   actionKey?: string | null;
+  iconKey?: string;
+  detailBody?: string | null;
+  cardCtaLabel?: string;
+  detailCtaLabel?: string | null;
+  detailCtaUrl?: string | null;
+  displayStyle?: CmsNoticeDisplayStyle;
   sortOrder?: number;
   isActive?: boolean;
 };
@@ -75,7 +103,7 @@ export const noticeBoardService = {
       .select(SELECT_COLS)
       .order("sort_order", { ascending: true });
     if (error) {
-      if (isMissingRelationError(error)) return [];
+      if (isMissingRelationError(error)) throw new Error(TABLE_SETUP);
       throw new Error(`Notice board list failed: ${pgErrorText(error)}`);
     }
     return ((data ?? []) as NoticeRecord[]).map(mapRow);
@@ -107,6 +135,12 @@ export const noticeBoardService = {
         image_path: imagePath,
         accent: input.accent.trim() || "#DB2777",
         action_key: input.actionKey?.trim() || null,
+        icon_key: input.iconKey.trim() || "bulb-outline",
+        detail_body: input.detailBody?.trim() || null,
+        card_cta_label: input.cardCtaLabel.trim() || "Learn more",
+        detail_cta_label: input.detailCtaLabel?.trim() || null,
+        detail_cta_url: input.detailCtaUrl?.trim() || null,
+        display_style: input.displayStyle,
         sort_order: input.sortOrder,
         is_active: input.isActive,
         created_at: now,
@@ -155,6 +189,16 @@ export const noticeBoardService = {
         ...(patch.subtitle !== undefined ? { subtitle: patch.subtitle?.trim() || null } : {}),
         ...(patch.accent !== undefined ? { accent: patch.accent.trim() || "#DB2777" } : {}),
         ...(patch.actionKey !== undefined ? { action_key: patch.actionKey?.trim() || null } : {}),
+        ...(patch.iconKey !== undefined ? { icon_key: patch.iconKey.trim() || "bulb-outline" } : {}),
+        ...(patch.detailBody !== undefined ? { detail_body: patch.detailBody?.trim() || null } : {}),
+        ...(patch.cardCtaLabel !== undefined
+          ? { card_cta_label: patch.cardCtaLabel.trim() || "Learn more" }
+          : {}),
+        ...(patch.detailCtaLabel !== undefined
+          ? { detail_cta_label: patch.detailCtaLabel?.trim() || null }
+          : {}),
+        ...(patch.detailCtaUrl !== undefined ? { detail_cta_url: patch.detailCtaUrl?.trim() || null } : {}),
+        ...(patch.displayStyle !== undefined ? { display_style: patch.displayStyle } : {}),
         ...(patch.sortOrder !== undefined ? { sort_order: patch.sortOrder } : {}),
         ...(patch.isActive !== undefined ? { is_active: patch.isActive } : {}),
         updated_at: new Date().toISOString(),

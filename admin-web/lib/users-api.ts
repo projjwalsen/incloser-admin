@@ -1,5 +1,5 @@
 import type { PaginatedResult, UserSummary } from "@incloser/shared-types";
-import { adminGet, getAdminApiBaseUrl } from "@/lib/api-client";
+import { adminDelete, adminGet, getAdminApiBaseUrl } from "@/lib/api-client";
 
 type ListUsersParams = {
   page: number;
@@ -46,4 +46,8 @@ export async function updateUserStatus(id: string, status: UserSummary["status"]
     throw new Error(json.message ?? "Failed to update user status");
   }
   return json.data;
+}
+
+export async function deleteUserAccount(id: string) {
+  return adminDelete<{ id: string; phone: string }>(`/users/${id}`);
 }

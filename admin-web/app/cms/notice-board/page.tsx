@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ImagePlus, Pencil, Plus, Trash2, X } from "lucide-react";
-import type { CmsNoticeBoardItem } from "@incloser/shared-types";
+import type { CmsNoticeBoardItem, CmsNoticeDisplayStyle } from "@incloser/shared-types";
 import { AdminShell } from "@/components/layout/admin-shell";
 import { PageContainer } from "@/components/layout/page-container";
 import { PrimaryButton } from "@/components/ui/primary-button";
@@ -23,6 +23,12 @@ type Draft = {
   imageUrl: string;
   accent: string;
   actionKey: string;
+  iconKey: string;
+  detailBody: string;
+  cardCtaLabel: string;
+  detailCtaLabel: string;
+  detailCtaUrl: string;
+  displayStyle: CmsNoticeDisplayStyle;
   sortOrder: number;
   isActive: boolean;
 };
@@ -32,8 +38,14 @@ function emptyDraft(sortOrder: number): Draft {
     title: "",
     subtitle: "",
     imageUrl: "",
-    accent: "#DB2777",
+    accent: "#059669",
     actionKey: "",
+    iconKey: "bulb-outline",
+    detailBody: "",
+    cardCtaLabel: "Learn more",
+    detailCtaLabel: "",
+    detailCtaUrl: "",
+    displayStyle: "growth_card",
     sortOrder,
     isActive: true,
   };
@@ -97,6 +109,12 @@ export default function NoticeBoardPage() {
       imageUrl: row.imageUrl ?? "",
       accent: row.accent,
       actionKey: row.actionKey ?? "",
+      iconKey: row.iconKey ?? "bulb-outline",
+      detailBody: row.detailBody ?? "",
+      cardCtaLabel: row.cardCtaLabel ?? "Learn more",
+      detailCtaLabel: row.detailCtaLabel ?? "",
+      detailCtaUrl: row.detailCtaUrl ?? "",
+      displayStyle: row.displayStyle ?? "growth_card",
       sortOrder: row.sortOrder,
       isActive: row.isActive,
     });
@@ -129,6 +147,12 @@ export default function NoticeBoardPage() {
           subtitle: draft.subtitle.trim() || null,
           accent: draft.accent,
           actionKey: draft.actionKey.trim() || null,
+          iconKey: draft.iconKey.trim() || "bulb-outline",
+          detailBody: draft.detailBody.trim() || null,
+          cardCtaLabel: draft.cardCtaLabel.trim() || "Learn more",
+          detailCtaLabel: draft.detailCtaLabel.trim() || null,
+          detailCtaUrl: draft.detailCtaUrl.trim() || null,
+          displayStyle: draft.displayStyle,
           sortOrder: draft.sortOrder,
           isActive: draft.isActive,
         });
@@ -140,6 +164,12 @@ export default function NoticeBoardPage() {
           subtitle: draft.subtitle.trim() || undefined,
           accent: draft.accent,
           actionKey: draft.actionKey.trim() || undefined,
+          iconKey: draft.iconKey.trim() || "bulb-outline",
+          detailBody: draft.detailBody.trim() || undefined,
+          cardCtaLabel: draft.cardCtaLabel.trim() || "Learn more",
+          detailCtaLabel: draft.detailCtaLabel.trim() || undefined,
+          detailCtaUrl: draft.detailCtaUrl.trim() || undefined,
+          displayStyle: draft.displayStyle,
           sortOrder: draft.sortOrder,
           isActive: draft.isActive,
         });
@@ -173,7 +203,8 @@ export default function NoticeBoardPage() {
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[var(--text-muted)]">CMS</p>
             <h1 className="text-heading-2 text-[var(--text-primary)]">Notice board</h1>
             <p className="text-body-sm text-[var(--text-muted)]">
-              Horizontal promo cards on the female model home screen (rank, safety tips, etc.).
+              Growth tips carousel and full-width banners (e.g. WhatsApp community). Run{" "}
+              <code className="rounded bg-[#f3f4f6] px-1">cms_notice_board_growth_v2.sql</code> if new fields are missing.
             </p>
           </div>
           <div className="flex w-full max-w-xl flex-col gap-3 md:flex-row md:items-center">
@@ -204,7 +235,7 @@ export default function NoticeBoardPage() {
                   <th className="px-5 py-4 font-semibold">Image</th>
                   <th className="px-5 py-4 font-semibold">Title</th>
                   <th className="px-5 py-4 font-semibold">Subtitle</th>
-                  <th className="px-5 py-4 font-semibold">Action</th>
+                  <th className="px-5 py-4 font-semibold">Layout</th>
                   <th className="px-5 py-4 font-semibold">Order</th>
                   <th className="px-5 py-4 font-semibold">Status</th>
                   <th className="px-5 py-4 font-semibold">Actions</th>
@@ -220,7 +251,12 @@ export default function NoticeBoardPage() {
                 ) : filtered.length === 0 ? (
                   <tr>
                     <td colSpan={7} className="px-5 py-8 text-center text-[var(--text-muted)]">
-                      No notice cards yet.
+                      <p>No growth-tip cards yet.</p>
+                      <p className="mt-2 text-xs">
+                        If image upload fails, run{" "}
+                        <code className="rounded bg-[#f3f4f6] px-1">supabase/cms_media_storage.sql</code> in Supabase
+                        and set <strong>SUPABASE_SERVICE_ROLE_KEY</strong> in admin-backend.
+                      </p>
                     </td>
                   </tr>
                 ) : (
@@ -241,7 +277,9 @@ export default function NoticeBoardPage() {
                       </td>
                       <td className="px-5 py-4 font-medium text-[var(--text-primary)]">{row.title}</td>
                       <td className="px-5 py-4 text-[var(--text-muted)]">{row.subtitle || "—"}</td>
-                      <td className="px-5 py-4 text-[var(--text-muted)]">{row.actionKey || "—"}</td>
+                      <td className="px-5 py-4 text-[var(--text-muted)]">
+                        {row.displayStyle === "highlight_banner" ? "Highlight banner" : "Growth card"}
+                      </td>
                       <td className="px-5 py-4">{row.sortOrder}</td>
                       <td className="px-5 py-4">
                         <StatusBadge
@@ -308,9 +346,83 @@ export default function NoticeBoardPage() {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">Subtitle</label>
+                  <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">Short description (card)</label>
                   <input className="soft-input w-full" value={draft.subtitle} onChange={(e) => setDraft({ ...draft, subtitle: e.target.value })} />
                 </div>
+
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">Layout</label>
+                  <select
+                    className="soft-input w-full"
+                    value={draft.displayStyle}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        displayStyle: e.target.value as CmsNoticeDisplayStyle,
+                        ...(e.target.value === "highlight_banner" && draft.iconKey === "bulb-outline"
+                          ? { iconKey: "logo-whatsapp", accent: "#25D366" }
+                          : {}),
+                      })
+                    }
+                  >
+                    <option value="growth_card">Growth card (carousel)</option>
+                    <option value="highlight_banner">Highlight banner (full width, e.g. WhatsApp)</option>
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">Icon (Ionicons name)</label>
+                    <input
+                      className="soft-input w-full"
+                      value={draft.iconKey}
+                      onChange={(e) => setDraft({ ...draft, iconKey: e.target.value })}
+                      placeholder="logo-whatsapp, trending-up, …"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">Card CTA label</label>
+                    <input
+                      className="soft-input w-full"
+                      value={draft.cardCtaLabel}
+                      onChange={(e) => setDraft({ ...draft, cardCtaLabel: e.target.value })}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">Detail text (popup)</label>
+                  <textarea
+                    className="soft-input min-h-[100px] w-full"
+                    value={draft.detailBody}
+                    onChange={(e) => setDraft({ ...draft, detailBody: e.target.value })}
+                    placeholder="Longer copy shown when the user taps Learn more."
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">Popup CTA label</label>
+                    <input
+                      className="soft-input w-full"
+                      value={draft.detailCtaLabel}
+                      onChange={(e) => setDraft({ ...draft, detailCtaLabel: e.target.value })}
+                      placeholder="Join WhatsApp group"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-sm font-medium text-[var(--text-secondary)]">Popup CTA URL</label>
+                    <input
+                      className="soft-input w-full"
+                      value={draft.detailCtaUrl}
+                      onChange={(e) => setDraft({ ...draft, detailCtaUrl: e.target.value })}
+                      placeholder="https://chat.whatsapp.com/…"
+                    />
+                  </div>
+                </div>
+                <p className="text-xs text-[var(--text-muted)]">
+                  Leave popup CTA empty to show only a Close button. Set both label and URL to open an external link (WhatsApp invite).
+                </p>
 
                 <div className="grid grid-cols-2 gap-3">
                   <div>
